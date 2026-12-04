@@ -15,6 +15,8 @@
 			<channel id="currenteffect" typeId="currenteffect"/>
 			<channel id="currentmovie" typeId="currentmovie"/>
 			<channel id="color" typeId="color"/>
+			<channel id="musicenabled" typeId="musicenabled"/>
+			<channel id="musicactive" typeId="musicactive"/>
 		</channels>
 
 		<config-description>
@@ -28,8 +30,50 @@
 				<label>Refresh rate (0 to disable)</label>
 				<description>The refresh rate in seconds. Default 0 to disable refresh, please don't set too low.</description>
 			</parameter>
+			<parameter name="timeout" type="integer" min="1" max="60">
+				<default>5</default>
+				<label>HTTP timeout</label>
+				<description>Connection and read timeout in seconds.</description>
+			</parameter>
+			<parameter name="enableMusicControl" type="boolean">
+				<default>false</default>
+				<label>Enable experimental Music control</label>
+				<description>Allow Music participation and musicreactive mode commands. Leave disabled until tested with your device and firmware.</description>
+			</parameter>
 		</config-description>
 
+	</thing-type>
+
+	<thing-type id="music">
+		<label>Twinkly Music</label>
+		<description>Twinkly Music dongle using the local xmusic API</description>
+		<channels>
+			<channel id="switch" typeId="musicpower"/>
+			<channel id="mode" typeId="musicmode"/>
+			<channel id="mood" typeId="musicmood"/>
+			<channel id="currenteffect" typeId="musiceffect"/>
+		</channels>
+		<config-description>
+			<parameter name="host" type="text" required="true">
+				<label>Hostname or IP address</label>
+				<description>The host name or IP address of the Music dongle, not a light controller.</description>
+			</parameter>
+			<parameter name="refresh" type="integer" min="0">
+				<default>60</default>
+				<label>Refresh rate</label>
+				<description>Refresh interval in seconds; zero disables periodic refresh.</description>
+			</parameter>
+			<parameter name="timeout" type="integer" min="1" max="60">
+				<default>5</default>
+				<label>HTTP timeout</label>
+				<description>Connection and read timeout in seconds.</description>
+			</parameter>
+			<parameter name="enableMusicControl" type="boolean">
+				<default>false</default>
+				<label>Enable experimental Music control</label>
+				<description>Allow dongle power and Mood commands. Leave disabled until tested with your device and firmware.</description>
+			</parameter>
+		</config-description>
 	</thing-type>
 
 	<channel-type id="switch">
@@ -50,6 +94,7 @@
 				<option value="movie">Movie</option>
 				<option value="playlist">Playlist</option>
 				<option value="rt">Realtime Effect</option>
+				<option value="musicreactive">Music Reactive (supported firmware)</option>
 			</options>
 		</command>
 	</channel-type>
@@ -72,5 +117,51 @@
 		<item-type>Color</item-type>
 		<label>LED Color</label>
 		<description>Current color in color mode</description>
+	</channel-type>
+	<channel-type id="musicenabled">
+		<item-type>Switch</item-type>
+		<label>Music Participation</label>
+		<description>Enable this light controller to follow Twinkly Music. This does not imply that the lights are on or receiving audio.</description>
+		<autoUpdatePolicy>veto</autoUpdatePolicy>
+	</channel-type>
+	<channel-type id="musicactive">
+		<item-type>Switch</item-type>
+		<label>Music Active</label>
+		<description>Whether this light controller reports active Music reception.</description>
+		<state readOnly="true"/>
+	</channel-type>
+	<channel-type id="musicpower">
+		<item-type>Switch</item-type>
+		<label>Music Power</label>
+		<description>Enable v2 Music Moods or stop the Music dongle.</description>
+		<autoUpdatePolicy>veto</autoUpdatePolicy>
+	</channel-type>
+	<channel-type id="musicmode">
+		<item-type>String</item-type>
+		<label>Music Mode</label>
+		<description>The mode reported by the dongle, such as off or v2.</description>
+		<state readOnly="true"/>
+	</channel-type>
+	<channel-type id="musicmood">
+		<item-type>Number</item-type>
+		<label>Music Mood</label>
+		<description>Select a v2 Mood in Shuffle mode. While off, selection is staged until Music Power is switched on; state continues to report the dongle.</description>
+		<state min="0" max="5" step="1" pattern="%d">
+			<options>
+				<option value="0">Dance</option>
+				<option value="1">Classic</option>
+				<option value="2">Ambient</option>
+				<option value="3">Fluo</option>
+				<option value="4">Chillout</option>
+				<option value="5">Pop</option>
+			</options>
+		</state>
+		<autoUpdatePolicy>veto</autoUpdatePolicy>
+	</channel-type>
+	<channel-type id="musiceffect">
+		<item-type>Number</item-type>
+		<label>Music Effect Index</label>
+		<description>The current effect index reported by the Music dongle; -1 means Shuffle. Indices depend on mood and firmware.</description>
+		<state readOnly="true" pattern="%d"/>
 	</channel-type>
 </thing:thing-descriptions>

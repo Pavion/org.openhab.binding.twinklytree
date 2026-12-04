@@ -13,10 +13,9 @@
 package org.openhab.binding.twinklytree.internal;
 
 import java.net.MalformedURLException;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.URL;
-import java.util.Date;
-
-import org.eclipse.jdt.annotation.Nullable;
 
 /**
  * The {@link TwinklyTreeConfiguration} class contains fields mapping thing configuration parameters.
@@ -25,15 +24,33 @@ import org.eclipse.jdt.annotation.Nullable;
  */
 public class TwinklyTreeConfiguration {
 
-    /**
-     * Sample configuration parameter. Replace with your own.
-     */
-    public String host;
-    public Integer refresh;
-    protected @Nullable String token;
-    protected Date tokenExpiryDate = new Date();
+    public String host = "";
+    public int refresh = 0;
+    public int timeout = 5;
+    public boolean enableMusicControl = false;
 
-    public URL getBaseURL() throws MalformedURLException {
-        return new URL("http://" + host);
+    public URL getBaseURL(String api) throws MalformedURLException {
+        if (host.isBlank() || host.contains("/") || host.contains("@") || host.contains("?") || host.contains("#")) {
+            throw new IllegalArgumentException("Specify only a hostname or IP address, with an optional port");
+        }
+        try {
+            URI uri = new URI("http://" + host + "/" + api + "/v1/");
+            if (uri.getHost() == null || uri.getPort() > 65535 || uri.getPort() == 0) {
+                throw new IllegalArgumentException("Invalid Twinkly hostname or port");
+            }
+            return uri.toURL();
+        } catch (URISyntaxException e) {
+            throw new IllegalArgumentException("Invalid Twinkly hostname", e);
+        }
+    }
+
+    public int getTimeoutMillis() {
+        if (timeout < 1 || timeout > 60) {
+            throw new IllegalArgumentException("HTTP timeout must be between 1 and 60 seconds");
+        }
+        if (refresh < 0) {
+            throw new IllegalArgumentException("Refresh rate must not be negative");
+        }
+        return timeout * 1000;
     }
 }

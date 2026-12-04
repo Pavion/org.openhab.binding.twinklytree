@@ -12,9 +12,8 @@
  */
 package org.openhab.binding.twinklytree.internal;
 
-import static org.openhab.binding.twinklytree.internal.TwinklyTreeBindingConstants.THING_TYPE_TWINKLY;
+import static org.openhab.binding.twinklytree.internal.TwinklyTreeBindingConstants.*;
 
-import java.util.Collections;
 import java.util.Set;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
@@ -37,7 +36,7 @@ import org.osgi.service.component.annotations.Component;
 @Component(configurationPid = "binding.twinklytree", service = ThingHandlerFactory.class)
 public class TwinklyTreeHandlerFactory extends BaseThingHandlerFactory {
 
-    private static final Set<ThingTypeUID> SUPPORTED_THING_TYPES_UIDS = Collections.singleton(THING_TYPE_TWINKLY);
+    private static final Set<ThingTypeUID> SUPPORTED_THING_TYPES_UIDS = Set.of(THING_TYPE_TWINKLY, THING_TYPE_MUSIC);
 
     @Override
     public boolean supportsThingType(ThingTypeUID thingTypeUID) {
@@ -50,6 +49,9 @@ public class TwinklyTreeHandlerFactory extends BaseThingHandlerFactory {
 
         if (THING_TYPE_TWINKLY.equals(thingTypeUID)) {
             return new TwinklyTreeHandler(thing);
+        }
+        if (THING_TYPE_MUSIC.equals(thingTypeUID)) {
+            return new TwinklyMusicHandler(thing);
         }
 
         return null;
