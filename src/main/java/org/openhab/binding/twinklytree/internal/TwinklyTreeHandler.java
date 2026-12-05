@@ -46,6 +46,7 @@ import com.google.gson.JsonObject;
  *
  * @author Maarten van Hulsentop - Initial contribution
  * @author Pavion - Refactoring for OH3
+ * @author omatzyo - Twinkly Music API integration
  */
 @NonNullByDefault
 public class TwinklyTreeHandler extends BaseThingHandler {

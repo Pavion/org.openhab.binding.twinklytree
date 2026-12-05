@@ -21,6 +21,7 @@ import java.net.URL;
  * The {@link TwinklyTreeConfiguration} class contains fields mapping thing configuration parameters.
  *
  * @author Maarten van Hulsentop - Initial contribution
+ * @author omatzyo - Twinkly Music API integration
  */
 public class TwinklyTreeConfiguration {
 

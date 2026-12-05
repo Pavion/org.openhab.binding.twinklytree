@@ -48,6 +48,11 @@ import org.openhab.core.types.RefreshType;
 import org.openhab.core.types.State;
 import org.openhab.core.types.UnDefType;
 
+/**
+ * Tests light handler commands, optional Music channels, and device state updates.
+ *
+ * @author omatzyo - Initial contribution
+ */
 class TwinklyTreeHandlerTest {
     private static Thing thing(String host) {
         ThingUID uid = new ThingUID(THING_TYPE_TWINKLY, "fixture");

@@ -24,6 +24,11 @@ import org.junit.jupiter.params.provider.ValueSource;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
+/**
+ * Tests Mood selection, power staging, and state readback for the Twinkly Music API.
+ *
+ * @author omatzyo - Initial contribution
+ */
 class TwinklyMusicApiTest {
     private static JsonObject json(String body) {
         return JsonParser.parseString(body).getAsJsonObject();

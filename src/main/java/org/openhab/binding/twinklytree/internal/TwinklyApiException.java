@@ -16,7 +16,11 @@ import java.io.IOException;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 
-/** A rejected HTTP or application request, without credentials or response bodies in its message. */
+/**
+ * A rejected HTTP or application request, without credentials or response bodies in its message.
+ *
+ * @author omatzyo - Initial contribution
+ */
 @NonNullByDefault
 public class TwinklyApiException extends IOException {
     private static final long serialVersionUID = 1L;

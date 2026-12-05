@@ -30,6 +30,11 @@ import org.junit.jupiter.params.provider.ValueSource;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
+/**
+ * Tests authentication, validation, and bounded transport behavior of the Twinkly API client.
+ *
+ * @author omatzyo - Initial contribution
+ */
 class TwinklyApiClientTest {
     private static final String SUCCESS = "{\"code\":1000,\"mode\":\"off\"}";
 

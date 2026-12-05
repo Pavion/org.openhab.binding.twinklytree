@@ -31,6 +31,7 @@ import org.osgi.service.component.annotations.Component;
  *
  * @author Maarten van Hulsentop - Initial contribution
  * @author Pavion - Refactoring for OH3
+ * @author omatzyo - Twinkly Music API integration
  */
 @NonNullByDefault
 @Component(configurationPid = "binding.twinklytree", service = ThingHandlerFactory.class)

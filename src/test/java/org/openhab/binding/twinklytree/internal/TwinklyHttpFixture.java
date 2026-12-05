@@ -28,7 +28,11 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.sun.net.httpserver.HttpServer;
 
-/** A local protocol fixture; no real device or network service is contacted. */
+/**
+ * A local protocol fixture; no real device or network service is contacted.
+ *
+ * @author omatzyo - Initial contribution
+ */
 final class TwinklyHttpFixture implements AutoCloseable {
     record Request(String method, String path, String token, String contentType, String body) {
         JsonObject json() {

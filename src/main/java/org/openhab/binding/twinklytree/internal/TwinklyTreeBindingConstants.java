@@ -21,6 +21,7 @@ import org.openhab.core.thing.ThingTypeUID;
  *
  * @author Maarten van Hulsentop - Initial contribution
  * @author Pavion - Refactoring for OH3
+ * @author omatzyo - Twinkly Music API integration
  */
 @NonNullByDefault
 public class TwinklyTreeBindingConstants {

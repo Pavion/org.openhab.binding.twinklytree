@@ -34,7 +34,11 @@ import org.openhab.core.types.UnDefType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/** Controls a separate Twinkly Music dongle through its xmusic API. */
+/**
+ * Controls a separate Twinkly Music dongle through its xmusic API.
+ * 
+ * @author omatzyo - Initial contribution
+ */
 @NonNullByDefault
 public class TwinklyMusicHandler extends BaseThingHandler {
     private final Logger logger = LoggerFactory.getLogger(TwinklyMusicHandler.class);
