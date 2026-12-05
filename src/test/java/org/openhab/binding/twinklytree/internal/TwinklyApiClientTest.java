@@ -68,9 +68,9 @@ class TwinklyApiClientTest {
     @Test
     void retriesOnlyOnceAfterAnExplicit401() throws Exception {
         AtomicInteger calls = new AtomicInteger();
-        try (var fixture = new TwinklyHttpFixture(request -> calls.incrementAndGet() == 1
-                ? new TwinklyHttpFixture.Reply(401, "Invalid Token.")
-                : new TwinklyHttpFixture.Reply(200, SUCCESS))) {
+        try (var fixture = new TwinklyHttpFixture(
+                request -> calls.incrementAndGet() == 1 ? new TwinklyHttpFixture.Reply(401, "Invalid Token.")
+                        : new TwinklyHttpFixture.Reply(200, SUCCESS))) {
             var client = new TwinklyApiClient(fixture.base("xled"), 500);
             client.get("led/mode");
             assertEquals(2, calls.get());
@@ -102,8 +102,7 @@ class TwinklyApiClientTest {
 
     @Test
     void invalidArgument1101IsNotAnAuthenticationFailure() throws Exception {
-        try (var fixture = new TwinklyHttpFixture(
-                request -> new TwinklyHttpFixture.Reply(200, "{\"code\":1101}"))) {
+        try (var fixture = new TwinklyHttpFixture(request -> new TwinklyHttpFixture.Reply(200, "{\"code\":1101}"))) {
             var client = new TwinklyApiClient(fixture.base("xmusic"), 500);
             var error = assertThrows(TwinklyApiException.class, () -> client.post("music/mode", new JsonObject()));
             assertTrue(error.isApplicationError());
@@ -114,8 +113,8 @@ class TwinklyApiClientTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = { "", "not json", "[]", "null", "{}", "{\"code\":1000.5}",
-            "{\"code\":\"1000\"}", "{\"code\":null}" })
+    @ValueSource(strings = { "", "not json", "[]", "null", "{}", "{\"code\":1000.5}", "{\"code\":\"1000\"}",
+            "{\"code\":null}" })
     void rejectsMissingMalformedAndNonObjectResponses(String body) throws Exception {
         try (var fixture = new TwinklyHttpFixture(request -> new TwinklyHttpFixture.Reply(200, body))) {
             var client = new TwinklyApiClient(fixture.base("xled"), 500);

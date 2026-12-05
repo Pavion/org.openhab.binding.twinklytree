@@ -105,5 +105,4 @@ public class TwinklyMusicApi {
             throw new IllegalArgumentException("Music mood index must be between 0 and 5");
         }
     }
-
 }

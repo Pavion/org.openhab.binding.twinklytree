@@ -232,8 +232,8 @@ public class TwinklyTreeHandler extends BaseThingHandler {
                 break;
             case CHANNEL_CURRENT_EFFECT:
                 JsonObject effect = api.get("led/effects/current");
-                updateState(CHANNEL_CURRENT_EFFECT, new DecimalType(TwinklyApiClient.requiredInt(effect,
-                        effect.has("preset_id") ? "preset_id" : "effect_id")));
+                updateState(CHANNEL_CURRENT_EFFECT, new DecimalType(
+                        TwinklyApiClient.requiredInt(effect, effect.has("preset_id") ? "preset_id" : "effect_id")));
                 break;
             case CHANNEL_CURRENT_MOVIE:
                 updateState(CHANNEL_CURRENT_MOVIE,

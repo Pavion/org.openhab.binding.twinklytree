@@ -38,7 +38,8 @@
 			<parameter name="enableMusicControl" type="boolean">
 				<default>false</default>
 				<label>Enable experimental Music control</label>
-				<description>Allow Music participation and musicreactive mode commands. Leave disabled until tested with your device and firmware.</description>
+				<description>Allow Music participation and musicreactive mode commands. Leave disabled until tested with your device
+					and firmware.</description>
 			</parameter>
 		</config-description>
 
@@ -121,7 +122,8 @@
 	<channel-type id="musicenabled">
 		<item-type>Switch</item-type>
 		<label>Music Participation</label>
-		<description>Enable this light controller to follow Twinkly Music. This does not imply that the lights are on or receiving audio.</description>
+		<description>Enable this light controller to follow Twinkly Music. This does not imply that the lights are on or
+			receiving audio.</description>
 		<autoUpdatePolicy>veto</autoUpdatePolicy>
 	</channel-type>
 	<channel-type id="musicactive">
@@ -145,7 +147,8 @@
 	<channel-type id="musicmood">
 		<item-type>Number</item-type>
 		<label>Music Mood</label>
-		<description>Select a v2 Mood in Shuffle mode. While off, selection is staged until Music Power is switched on; state continues to report the dongle.</description>
+		<description>Select a v2 Mood in Shuffle mode. While off, selection is staged until Music Power is switched on; state
+			continues to report the dongle.</description>
 		<state min="0" max="5" step="1" pattern="%d">
 			<options>
 				<option value="0">Dance</option>
@@ -161,7 +164,8 @@
 	<channel-type id="musiceffect">
 		<item-type>Number</item-type>
 		<label>Music Effect Index</label>
-		<description>The current effect index reported by the Music dongle; -1 means Shuffle. Indices depend on mood and firmware.</description>
+		<description>The current effect index reported by the Music dongle; -1 means Shuffle. Indices depend on mood and
+			firmware.</description>
 		<state readOnly="true" pattern="%d"/>
 	</channel-type>
 </thing:thing-descriptions>

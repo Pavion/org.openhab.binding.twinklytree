@@ -151,8 +151,7 @@ class TwinklyMusicApiTest {
     @ParameterizedTest
     @ValueSource(strings = { "{\"code\":1000,\"mode\":\"v2\",\"config\":{\"mood_index\":1.5}}",
             "{\"code\":1000,\"mode\":\"v2\",\"config\":{\"effect_index\":\"1\"}}",
-            "{\"code\":1000,\"mode\":\"v2\",\"config\":\"invalid\"}",
-            "{\"code\":1000,\"mode\":\"\"}" })
+            "{\"code\":1000,\"mode\":\"v2\",\"config\":\"invalid\"}", "{\"code\":1000,\"mode\":\"\"}" })
     void rejectsMalformedStateInsteadOfPublishingInventedValues(String response) throws Exception {
         try (var fixture = new TwinklyHttpFixture(request -> new TwinklyHttpFixture.Reply(200, response))) {
             var music = new TwinklyMusicApi(new TwinklyApiClient(fixture.base("xmusic"), 500));

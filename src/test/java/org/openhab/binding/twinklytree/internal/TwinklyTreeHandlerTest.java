@@ -51,16 +51,16 @@ import org.openhab.core.types.UnDefType;
 class TwinklyTreeHandlerTest {
     private static Thing thing(String host) {
         ThingUID uid = new ThingUID(THING_TYPE_TWINKLY, "fixture");
-        List<Channel> channels = List.of(
-                ChannelBuilder.create(new ChannelUID(uid, CHANNEL_MODE), "String").build(),
+        List<Channel> channels = List.of(ChannelBuilder.create(new ChannelUID(uid, CHANNEL_MODE), "String").build(),
                 ChannelBuilder.create(new ChannelUID(uid, CHANNEL_SWITCH), "Switch").build(),
                 ChannelBuilder.create(new ChannelUID(uid, CHANNEL_DIMMER), "Dimmer").build(),
                 ChannelBuilder.create(new ChannelUID(uid, CHANNEL_CURRENT_MOVIE), "Number").build(),
                 ChannelBuilder.create(new ChannelUID(uid, CHANNEL_MUSIC_ENABLED), "Switch").build(),
                 ChannelBuilder.create(new ChannelUID(uid, CHANNEL_MUSIC_ACTIVE), "Switch").build());
         return ThingBuilder.create(THING_TYPE_TWINKLY, uid).withChannels(channels)
-                .withConfiguration(new Configuration(Map.of("host", host, "refresh", BigDecimal.ZERO,
-                        "timeout", BigDecimal.ONE, "enableMusicControl", true))).build();
+                .withConfiguration(new Configuration(Map.of("host", host, "refresh", BigDecimal.ZERO, "timeout",
+                        BigDecimal.ONE, "enableMusicControl", true)))
+                .build();
     }
 
     @Test
@@ -98,8 +98,7 @@ class TwinklyTreeHandlerTest {
             if ("POST".equals(request.method())) {
                 enabled.set(request.json().get("enabled").getAsInt());
             }
-            return new TwinklyHttpFixture.Reply(200,
-                    "{\"code\":1000,\"enabled\":" + enabled.get() + ",\"active\":0}");
+            return new TwinklyHttpFixture.Reply(200, "{\"code\":1000,\"enabled\":" + enabled.get() + ",\"active\":0}");
         })) {
             Thing thing = thing(fixture.host());
             var capture = new Capture(Set.of());
@@ -170,8 +169,8 @@ class TwinklyTreeHandlerTest {
                 handler.handleCommand(new ChannelUID(thing.getUID(), CHANNEL_MODE), new StringType("musicreactive"));
                 assertEquals(count, fixture.requests.size());
                 handler.handleCommand(new ChannelUID(thing.getUID(), CHANNEL_MODE), new StringType("movie"));
-                assertEquals(1, fixture.calls("led/mode").stream()
-                        .filter(request -> "POST".equals(request.method())).count());
+                assertEquals(1,
+                        fixture.calls("led/mode").stream().filter(request -> "POST".equals(request.method())).count());
             } finally {
                 handler.dispose();
             }
@@ -276,7 +275,7 @@ class TwinklyTreeHandlerTest {
                 case "hashCode":
                     return System.identityHashCode(proxy);
                 case "equals":
-                    return proxy == arguments[0];
+                    return proxy.equals(arguments[0]);
                 case "toString":
                     return "Twinkly test callback";
             }
