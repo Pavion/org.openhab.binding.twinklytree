@@ -21,6 +21,7 @@ import org.openhab.core.thing.ThingTypeUID;
  *
  * @author Maarten van Hulsentop - Initial contribution
  * @author Pavion - Refactoring for OH3
+ * @author omatzyo - Twinkly Music API integration
  */
 @NonNullByDefault
 public class TwinklyTreeBindingConstants {
@@ -29,6 +30,7 @@ public class TwinklyTreeBindingConstants {
 
     // List of all Thing Type UIDs
     public static final ThingTypeUID THING_TYPE_TWINKLY = new ThingTypeUID(BINDING_ID, "twinkly");
+    public static final ThingTypeUID THING_TYPE_MUSIC = new ThingTypeUID(BINDING_ID, "music");
 
     // List of all Channel ids
     public static final String CHANNEL_SWITCH = "switch";
@@ -37,6 +39,9 @@ public class TwinklyTreeBindingConstants {
     public static final String CHANNEL_CURRENT_EFFECT = "currenteffect";
     public static final String CHANNEL_CURRENT_MOVIE = "currentmovie";
     public static final String CHANNEL_COLOR = "color";
+    public static final String CHANNEL_MUSIC_ENABLED = "musicenabled";
+    public static final String CHANNEL_MUSIC_ACTIVE = "musicactive";
+    public static final String CHANNEL_MOOD = "mood";
 
     public static final String MODE_OFF = "off";
     public static final String MODE_COLOR = "color";
@@ -45,4 +50,5 @@ public class TwinklyTreeBindingConstants {
     public static final String MODE_MOVIE = "movie";
     public static final String MODE_PLAYLIST = "playlist";
     public static final String MODE_RT = "rt";
+    public static final String MODE_MUSIC_REACTIVE = "musicreactive";
 }

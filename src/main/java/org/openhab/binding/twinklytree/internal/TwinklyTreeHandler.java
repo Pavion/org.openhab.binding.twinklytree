@@ -14,19 +14,9 @@ package org.openhab.binding.twinklytree.internal;
 
 import static org.openhab.binding.twinklytree.internal.TwinklyTreeBindingConstants.*;
 
-import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStreamReader;
-import java.io.OutputStream;
-import java.io.Reader;
 import java.math.BigDecimal;
-import java.net.HttpURLConnection;
-import java.net.MalformedURLException;
-import java.net.ProtocolException;
-import java.net.URL;
-import java.nio.charset.Charset;
-import java.nio.charset.StandardCharsets;
-import java.util.Date;
+import java.util.Set;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
@@ -45,328 +35,269 @@ import org.openhab.core.thing.ThingStatusDetail;
 import org.openhab.core.thing.binding.BaseThingHandler;
 import org.openhab.core.types.Command;
 import org.openhab.core.types.RefreshType;
+import org.openhab.core.types.UnDefType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 
 /**
- * The {@link TwinklyTreeHandler} is responsible for handling commands, which are
- * sent to one of the channels.
+ * Handles the light controller API. Music participation is independent of illumination mode.
  *
  * @author Maarten van Hulsentop - Initial contribution
  * @author Pavion - Refactoring for OH3
+ * @author omatzyo - Twinkly Music API integration
  */
 @NonNullByDefault
 public class TwinklyTreeHandler extends BaseThingHandler {
+    private static final Set<String> MODES = Set.of(MODE_OFF, MODE_COLOR, MODE_DEMO, MODE_EFFECT, MODE_MOVIE,
+            MODE_PLAYLIST, MODE_RT, MODE_MUSIC_REACTIVE);
 
     private final Logger logger = LoggerFactory.getLogger(TwinklyTreeHandler.class);
-
-    private @Nullable TwinklyTreeConfiguration config;
-
+    private @Nullable TwinklyApiClient client;
     private @Nullable ScheduledFuture<?> pollingJob;
+    private boolean enableMusicControl;
 
     public TwinklyTreeHandler(Thing thing) {
         super(thing);
     }
 
     @Override
-    public void handleCommand(ChannelUID channelUID, Command command) {
-        logger.debug("Handle command {} with channel {}", command, channelUID);
+    public void initialize() {
+        TwinklyTreeConfiguration config = getConfigAs(TwinklyTreeConfiguration.class);
+        enableMusicControl = config.enableMusicControl;
         try {
-            refreshIfNeeded();
-            switch (channelUID.getId()) {
-                case CHANNEL_SWITCH:
-                    if (command instanceof RefreshType) {
-                        updateState(channelUID, isOn() ? OnOffType.ON : OnOffType.OFF);
-                    } else {
-                        if (OnOffType.OFF.equals(command)) {
-                            setMode("off");
-                            updateState(channelUID, OnOffType.OFF);
-                        } else if (OnOffType.ON.equals(command)) {
-                            setMode("movie");
-                            updateState(channelUID, OnOffType.ON);
-                        } else {
-                            logger.warn("Unexpected command for Twinkly: {}", command);
-                        }
-                    }
-                    break;
-                case CHANNEL_DIMMER:
-                    if (command instanceof RefreshType) {
-                        if (isOn()) {
-                            updateState(channelUID, new PercentType(getBrightness()));
-                        } else {
-                            updateState(channelUID, PercentType.ZERO);
-                        }
-                    } else {
-                        PercentType type = (PercentType) command;
-                        setBrightness(type.intValue());
-                    }
-                    break;
-                case CHANNEL_MODE:
-                    if (command instanceof RefreshType || command.toFullString().toUpperCase().equals("REFRESH")) {
-                        updateState(channelUID, new StringType(getMode()));
-                    } else {
-                        setMode(command.toFullString());
-                    }
-                    break;
-                case CHANNEL_CURRENT_EFFECT:
-                    if (command instanceof RefreshType) {
-                        updateState(channelUID, new DecimalType(getCurrentEffect()));
-                    } else {
-                        DecimalType type = (DecimalType) command;
-                        setCurrentEffect(type.intValue());
-                    }
-                    break;
-                case CHANNEL_CURRENT_MOVIE:
-                    if (command instanceof RefreshType) {
-                        updateState(channelUID, new DecimalType(getCurrentMovie()));
-                    } else {
-                        DecimalType type = (DecimalType) command;
-                        setCurrentMovie(type.intValue());
-                    }
-                    break;
-                case CHANNEL_COLOR:
-                    if (command instanceof RefreshType) {
-                        updateState(channelUID, getColor());
-                    } else {
-                        HSBType color = (HSBType) command;
-                        setColor(color);
-                    }
-                    break;
-            }
-        } catch (IOException e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
-                    "Could not control device at IP address " + config.host);
-            logger.error("Error communicating with Twinkly"/* , e */);
-            config.token = null;
+            client = new TwinklyApiClient(config.getBaseURL("xled"), config.getTimeoutMillis());
+        } catch (IOException | IllegalArgumentException e) {
+            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, e.getMessage());
+            return;
+        }
+        updateStatus(ThingStatus.UNKNOWN);
+        if (config.refresh > 0) {
+            pollingJob = scheduler.scheduleWithFixedDelay(this::refreshState, 0, config.refresh, TimeUnit.SECONDS);
+        } else {
+            scheduler.execute(this::refreshState);
         }
     }
 
-    private boolean isOn() throws IOException, ProtocolException, MalformedURLException {
-        return !"off".equalsIgnoreCase(getMode());
+    @Override
+    public synchronized void handleCommand(ChannelUID channelUID, Command command) {
+        TwinklyApiClient api = client;
+        if (api == null) {
+            return;
+        }
+        String channel = channelUID.getId();
+        try {
+            if (command instanceof RefreshType
+                    || (CHANNEL_MODE.equals(channel) && "REFRESH".equalsIgnoreCase(command.toFullString()))) {
+                refreshChannel(api, channel);
+                return;
+            }
+            JsonObject payload = new JsonObject();
+            if (!enableMusicControl && (CHANNEL_MUSIC_ENABLED.equals(channel)
+                    || (CHANNEL_MODE.equals(channel) && MODE_MUSIC_REACTIVE.equals(command.toFullString())))) {
+                throw new IllegalArgumentException("Set enableMusicControl=true to enable experimental Music commands");
+            }
+            switch (channel) {
+                case CHANNEL_SWITCH:
+                    if (!(command instanceof OnOffType)) {
+                        throw new IllegalArgumentException("Power accepts only ON or OFF");
+                    }
+                    payload.addProperty("mode", command == OnOffType.ON ? MODE_MOVIE : MODE_OFF);
+                    api.post("led/mode", payload);
+                    break;
+                case CHANNEL_DIMMER:
+                    if (!(command instanceof PercentType level)) {
+                        throw new IllegalArgumentException("Brightness accepts a percentage");
+                    }
+                    payload.addProperty("mode", "enabled");
+                    payload.addProperty("type", "A");
+                    payload.addProperty("value", level.intValue());
+                    api.post("led/out/brightness", payload);
+                    break;
+                case CHANNEL_MODE:
+                    String mode = command.toFullString();
+                    if (!MODES.contains(mode)) {
+                        throw new IllegalArgumentException("Unknown light mode " + mode);
+                    }
+                    payload.addProperty("mode", mode);
+                    api.post("led/mode", payload);
+                    break;
+                case CHANNEL_CURRENT_EFFECT:
+                    int effect = integerCommand(command);
+                    if (effect < 0) {
+                        throw new IllegalArgumentException("Effect index must not be negative");
+                    }
+                    payload.addProperty("preset_id", effect);
+                    payload.addProperty("effect_id", effect);
+                    api.post("led/effects/current", payload);
+                    break;
+                case CHANNEL_CURRENT_MOVIE:
+                    int movie = integerCommand(command);
+                    if (movie < 0) {
+                        throw new IllegalArgumentException("Movie index must not be negative");
+                    }
+                    payload.addProperty("id", movie);
+                    api.post("movies/current", payload);
+                    break;
+                case CHANNEL_COLOR:
+                    if (!(command instanceof HSBType color)) {
+                        throw new IllegalArgumentException("Color accepts an HSB value");
+                    }
+                    payload.addProperty("hue", color.getHue().intValue());
+                    payload.addProperty("saturation", Math.round(color.getSaturation().floatValue() * 2.55f));
+                    payload.addProperty("value", Math.round(color.getBrightness().floatValue() * 2.55f));
+                    api.post("led/color", payload);
+                    break;
+                case CHANNEL_MUSIC_ENABLED:
+                    if (!(command instanceof OnOffType)) {
+                        throw new IllegalArgumentException("Music participation accepts only ON or OFF");
+                    }
+                    payload.addProperty("enabled", command == OnOffType.ON ? 1 : 0);
+                    api.post("music/enabled", payload);
+                    break;
+                default:
+                    throw new IllegalArgumentException("This channel is read-only or unknown");
+            }
+            refreshChannel(api, channel);
+        } catch (TwinklyApiException e) {
+            if (isMusicChannel(channel) && e.isUnsupported()) {
+                clearMusicStates();
+                logger.debug("Music is not supported by this controller: {}", e.getMessage());
+            } else if (e.isApplicationError()) {
+                logger.warn("Twinkly rejected command on {}: {}", channel, e.getMessage());
+            } else {
+                communicationError(e);
+            }
+        } catch (IOException e) {
+            communicationError(e);
+        } catch (IllegalArgumentException e) {
+            logger.warn("Ignoring invalid Twinkly command on {}: {}", channel, e.getMessage());
+        }
     }
 
-    private HSBType getColor() throws IOException, ProtocolException, MalformedURLException {
-        JsonObject response = sendRequest(new URL(config.getBaseURL(), "/xled/v1/led/color"), "GET", null,
-                config.token);
-        return new HSBType(new DecimalType(response.get("hue").getAsInt()),
-                new PercentType(new BigDecimal((response.get("saturation").getAsInt()) / 2.55)),
-                new PercentType(new BigDecimal((response.get("value").getAsInt()) / 2.55)));
+    static int integerCommand(Command command) {
+        if (!(command instanceof DecimalType)) {
+            throw new IllegalArgumentException("An integer command is required");
+        }
+        try {
+            return new BigDecimal(command.toFullString()).intValueExact();
+        } catch (ArithmeticException | NumberFormatException e) {
+            throw new IllegalArgumentException("An integer command is required", e);
+        }
     }
 
-    private void setColor(HSBType color) throws IOException, ProtocolException, MalformedURLException {
-        sendRequest(new URL(config.getBaseURL(), "/xled/v1/led/color"), "POST",
-                "{\"hue\":" + color.getHue().intValue() + ",\"saturation\":"
-                        + Math.round(color.getSaturation().floatValue() * 2.55) + ",\"value\":"
-                        + Math.round(color.getBrightness().floatValue() * 2.55) + "}",
-                config.token);
+    private synchronized void refreshState() {
+        TwinklyApiClient api = client;
+        if (api == null) {
+            return;
+        }
+        try {
+            refreshMode(api);
+            for (Channel channel : getThing().getChannels()) {
+                String id = channel.getUID().getId();
+                if (isLinked(channel.getUID()) && !CHANNEL_MODE.equals(id) && !CHANNEL_SWITCH.equals(id)
+                        && !isMusicChannel(id)) {
+                    refreshChannel(api, id);
+                }
+            }
+            updateStatus(ThingStatus.ONLINE);
+        } catch (IOException e) {
+            communicationError(e);
+            return;
+        }
+        if (isLinked(CHANNEL_MUSIC_ENABLED) || isLinked(CHANNEL_MUSIC_ACTIVE)) {
+            try {
+                refreshMusic(api);
+            } catch (IOException e) {
+                // A missing optional Music API must not take an otherwise working light Thing offline.
+                clearMusicStates();
+                logger.debug("Unable to read optional Music channels: {}", e.getMessage());
+            }
+        }
     }
 
-    private String getMode() throws IOException, ProtocolException, MalformedURLException {
-        JsonObject getModeResponse = sendRequest(new URL(config.getBaseURL(), "/xled/v1/led/mode"), "GET", null,
-                config.token);
-        String mode = getModeResponse.get("mode").getAsString();
+    private void refreshChannel(TwinklyApiClient api, String channel) throws IOException {
+        switch (channel) {
+            case CHANNEL_SWITCH:
+            case CHANNEL_MODE:
+                refreshMode(api);
+                break;
+            case CHANNEL_DIMMER:
+                String mode = refreshMode(api);
+                int brightness = TwinklyApiClient.requiredInt(api.get("led/out/brightness"), "value");
+                if (brightness < 0 || brightness > 100) {
+                    throw new IOException("Twinkly returned brightness outside 0..100");
+                }
+                updateState(CHANNEL_DIMMER, MODE_OFF.equals(mode) ? PercentType.ZERO : new PercentType(brightness));
+                break;
+            case CHANNEL_CURRENT_EFFECT:
+                JsonObject effect = api.get("led/effects/current");
+                updateState(CHANNEL_CURRENT_EFFECT, new DecimalType(
+                        TwinklyApiClient.requiredInt(effect, effect.has("preset_id") ? "preset_id" : "effect_id")));
+                break;
+            case CHANNEL_CURRENT_MOVIE:
+                updateState(CHANNEL_CURRENT_MOVIE,
+                        new DecimalType(TwinklyApiClient.requiredInt(api.get("movies/current"), "id")));
+                break;
+            case CHANNEL_COLOR:
+                JsonObject color = api.get("led/color");
+                int hue = TwinklyApiClient.requiredInt(color, "hue");
+                int saturation = TwinklyApiClient.requiredInt(color, "saturation");
+                int value = TwinklyApiClient.requiredInt(color, "value");
+                if (hue < 0 || hue > 360 || saturation < 0 || saturation > 255 || value < 0 || value > 255) {
+                    throw new IOException("Twinkly returned an invalid HSB color");
+                }
+                updateState(CHANNEL_COLOR, new HSBType(new DecimalType(hue),
+                        new PercentType(Math.round(saturation / 2.55f)), new PercentType(Math.round(value / 2.55f))));
+                break;
+            case CHANNEL_MUSIC_ENABLED:
+            case CHANNEL_MUSIC_ACTIVE:
+                refreshMusic(api);
+                refreshMode(api);
+                break;
+            default:
+                return;
+        }
+        updateStatus(ThingStatus.ONLINE);
+    }
+
+    private String refreshMode(TwinklyApiClient api) throws IOException {
+        String mode = TwinklyApiClient.requiredString(api.get("led/mode"), "mode");
+        updateState(CHANNEL_MODE, new StringType(mode));
+        updateState(CHANNEL_SWITCH, MODE_OFF.equals(mode) ? OnOffType.OFF : OnOffType.ON);
         return mode;
     }
 
-    private void setMode(String newMode) throws IOException, ProtocolException, MalformedURLException {
-        sendRequest(new URL(config.getBaseURL(), "/xled/v1/led/mode"), "POST", "{\"mode\":\"" + newMode + "\"}",
-                config.token);
+    private void refreshMusic(TwinklyApiClient api) throws IOException {
+        JsonObject music = api.get("music/enabled");
+        boolean enabled = TwinklyApiClient.requiredFlag(music, "enabled");
+        boolean active = TwinklyApiClient.requiredFlag(music, "active");
+        updateState(CHANNEL_MUSIC_ENABLED, enabled ? OnOffType.ON : OnOffType.OFF);
+        updateState(CHANNEL_MUSIC_ACTIVE, active ? OnOffType.ON : OnOffType.OFF);
     }
 
-    private void setBrightness(int brightness) throws IOException, ProtocolException, MalformedURLException {
-        sendRequest(new URL(config.getBaseURL(), "/xled/v1/led/out/brightness"), "POST",
-                "{\"mode\":\"enabled\",\"type\":\"A\",\"value\":" + brightness + "}", config.token);
+    private boolean isMusicChannel(String channel) {
+        return CHANNEL_MUSIC_ENABLED.equals(channel) || CHANNEL_MUSIC_ACTIVE.equals(channel);
     }
 
-    private int getBrightness() throws IOException, ProtocolException, MalformedURLException {
-        JsonObject getModeResponse = sendRequest(new URL(config.getBaseURL(), "/xled/v1/led/out/brightness"), "GET",
-                null, config.token);
-        return getModeResponse.get("value").getAsInt();
+    private void clearMusicStates() {
+        updateState(CHANNEL_MUSIC_ENABLED, UnDefType.UNDEF);
+        updateState(CHANNEL_MUSIC_ACTIVE, UnDefType.UNDEF);
     }
 
-    private int getCurrentEffect() throws IOException, ProtocolException, MalformedURLException {
-        JsonObject response = sendRequest(new URL(config.getBaseURL(), "/xled/v1/led/effects/current"), "GET", null,
-                config.token);
-        if (response.has("preset_id")) {
-            return response.get("preset_id").getAsInt();
-        } else {
-            return response.get("effect_id").getAsInt();
-        }
-    }
-
-    private void setCurrentEffect(int currentEffect) throws IOException, ProtocolException, MalformedURLException {
-        sendRequest(new URL(config.getBaseURL(), "/xled/v1/led/effects/current"), "POST",
-                "{\"preset_id\":\"" + currentEffect + "\",\"effect_id\":\"" + currentEffect + "\"}", config.token);
-    }
-
-    private int getCurrentMovie() throws IOException, ProtocolException, MalformedURLException {
-        JsonObject response = sendRequest(new URL(config.getBaseURL(), "/xled/v1/movies/current"), "GET", null,
-                config.token);
-        return response.get("id").getAsInt();
-    }
-
-    private void setCurrentMovie(int currentMovie) throws IOException, ProtocolException, MalformedURLException {
-        sendRequest(new URL(config.getBaseURL(), "/xled/v1/movies/current"), "POST", "{\"id\":" + currentMovie + "}",
-                config.token);
-    }
-
-    private void logout() {
-        updateStatus(ThingStatus.OFFLINE);
-        try {
-            sendRequest(new URL(config.getBaseURL(), "/xled/v1/logout"), "POST", "{}", config.token);
-        } catch (IOException e) {
-            logger.debug("Error while logout", e);
-        }
-    }
-
-    private synchronized void refreshIfNeeded() {
-        if (config.token == null || isTokenExpired()) {
-            if (config.token != null) {
-                logout();
-            }
-            login();
-        }
+    private void communicationError(IOException e) {
+        updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
+        logger.debug("Twinkly communication failed: {}", e.getMessage());
     }
 
     @Override
-    public void initialize() {
-        logger.debug("Start initializing!");
-        config = getConfigAs(TwinklyTreeConfiguration.class);
-
-        updateStatus(ThingStatus.UNKNOWN);
-
-        Integer refreshRate = 0;
-        if (config.refresh != null) {
-            refreshRate = config.refresh;
+    public synchronized void dispose() {
+        ScheduledFuture<?> job = pollingJob;
+        if (job != null) {
+            job.cancel(true);
         }
-        if (refreshRate > 0) {
-            logger.debug("Starting refresh job with {} refresh rate", refreshRate);
-            pollingJob = scheduler.scheduleWithFixedDelay(this::refreshState, 0, refreshRate, TimeUnit.SECONDS);
-        }
-
-        // if (token != null) {
-        // updateStatus(ThingStatus.ONLINE);
-        // } else {
-        // updateStatus(ThingStatus.OFFLINE);
-        // }
-        // });
-
-        logger.debug("Finished initializing!");
-
-        // Note: When initialization can NOT be done set the status with more details for further
-        // analysis. See also class ThingStatusDetail for all available status details.
-        // Add a description to give user information to understand why thing does not work as expected. E.g.
-        // updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-        // "Can not access device as username and/or password are invalid");
-    }
-
-    private void refreshState() {
-        for (Channel channel : this.getThing().getChannels()) {
-            if (isLinked(channel.getUID())) {
-                handleCommand(channel.getUID(), RefreshType.REFRESH);
-            }
-        }
-    }
-
-    private synchronized void login() {
-        try {
-            config.token = null;
-
-            JsonObject loginResponse = sendRequest(new URL(config.getBaseURL(), "/xled/v1/login"), "POST",
-                    "{\"challenge\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}", null,
-                    false);
-            String unverifiedToken = loginResponse.get("authentication_token").getAsString();
-            String challengeResponse = loginResponse.get("challenge-response").getAsString();
-            Long tokenExpiresIn = loginResponse.get("authentication_token_expires_in").getAsLong();
-
-            logger.debug("Twinkly sent login token {} with challenge {}", unverifiedToken, challengeResponse);
-
-            JsonObject verifyResponse = sendRequest(new URL(config.getBaseURL(), "/xled/v1/verify"), "POST",
-                    "{\"challenge-response\":\"" + challengeResponse + "\"}", unverifiedToken, false);
-            config.token = unverifiedToken;
-            config.tokenExpiryDate = new Date(System.currentTimeMillis() + (tokenExpiresIn.longValue() * 1000));
-            updateStatus(ThingStatus.ONLINE);
-        } catch (IOException e) {
-            logger.error("Error while connecting to twinkly ", e);
-        }
-    }
-
-    @Override
-    public void dispose() {
-        if (pollingJob != null) {
-            pollingJob.cancel(true);
-        }
-    }
-
-    private boolean isTokenExpired() {
-        return config.tokenExpiryDate.before(new Date());
-    }
-
-    private synchronized JsonObject sendRequest(URL loginURL, String httpMethod, @Nullable String requestString,
-            @Nullable String token) throws ProtocolException {
-        return sendRequest(loginURL, httpMethod, requestString, token, true);
-    }
-
-    private synchronized JsonObject sendRequest(URL loginURL, String httpMethod, @Nullable String requestString,
-            @Nullable String token, boolean reconnectEnabled) throws ProtocolException {
-        JsonObject ret;
-        try {
-            ret = sendRequestWrapped(loginURL, httpMethod, requestString, token);
-        } catch (IOException ex) {
-            logger.debug("Invalid Token, attempting to reconnect");
-            if (reconnectEnabled) {
-                login();
-            }
-            try {
-                ret = sendRequestWrapped(loginURL, httpMethod, requestString, config.token);
-            } catch (IOException ex2) {
-                logger.error("Attempt to reconnect failed with an exception: ", ex2);
-                ret = new JsonObject();
-            }
-        }
-        return ret;
-    }
-
-    private synchronized JsonObject sendRequestWrapped(URL loginURL, String httpMethod, @Nullable String requestString,
-            @Nullable String token) throws IOException, ProtocolException {
-        byte[] out = null;
-        HttpURLConnection connection = (HttpURLConnection) loginURL.openConnection();
-        if (token != null) {
-            connection.setRequestProperty("X-Auth-Token", token);
-        }
-        connection.setRequestMethod(httpMethod);
-        if (requestString != null) {
-            out = requestString.getBytes(StandardCharsets.UTF_8);
-            connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8");
-            // connection.setFixedLengthStreamingMode(out.length);
-            connection.setDoOutput(true);
-        }
-        connection.setDoInput(true);
-        connection.connect();
-
-        if (out != null) {
-            try (OutputStream os = connection.getOutputStream()) {
-                os.write(out);
-            }
-        }
-
-        StringBuilder textBuilder = new StringBuilder();
-        try (Reader reader = new BufferedReader(
-                new InputStreamReader(connection.getInputStream(), Charset.forName(StandardCharsets.UTF_8.name())))) {
-            int c = 0;
-            while ((c = reader.read()) != -1) {
-                textBuilder.append((char) c);
-            }
-        }
-
-        if (logger.isDebugEnabled()) {
-            logger.debug("Request {} {} {} got response headers {} with data {} ", httpMethod, loginURL, requestString,
-                    connection.getHeaderFields(), textBuilder);
-        }
-        JsonObject loginResponse = JsonParser.parseString(textBuilder.toString()).getAsJsonObject();
-        return loginResponse;
+        pollingJob = null;
+        client = null;
     }
 }
