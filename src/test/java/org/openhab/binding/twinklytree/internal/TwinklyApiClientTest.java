@@ -56,6 +56,34 @@ class TwinklyApiClientTest {
     }
 
     @Test
+    void noContentIsOnlyAcceptedForReadingTheXledCurrentMovie() throws Exception {
+        try (var fixture = new TwinklyHttpFixture(request -> new TwinklyHttpFixture.Reply(204, ""))) {
+            var light = new TwinklyApiClient(fixture.base("xled"), 500);
+            var music = new TwinklyApiClient(fixture.base("xmusic"), 500);
+            assertEquals(-1, TwinklyApiClient.requiredInt(light.get("movies/current"), "id"));
+            assertThrows(IOException.class, () -> light.post("movies/current", new JsonObject()));
+            assertThrows(IOException.class, () -> light.get("led/mode"));
+            assertThrows(IOException.class, () -> music.get("movies/current"));
+            assertEquals(2, fixture.logins.get());
+            assertEquals(1, fixture.calls("xled/v1/movies/current").stream()
+                    .filter(request -> "POST".equals(request.method())).count());
+        }
+    }
+
+    @Test
+    void movieReadStillRejectsEmpty200AndHttpError() throws Exception {
+        AtomicInteger response = new AtomicInteger(200);
+        try (var fixture = new TwinklyHttpFixture(
+                request -> new TwinklyHttpFixture.Reply(response.get(), ""))) {
+            var light = new TwinklyApiClient(fixture.base("xled"), 500);
+            assertThrows(IOException.class, () -> light.get("movies/current"));
+            response.set(503);
+            assertThrows(TwinklyApiException.class, () -> light.get("movies/current"));
+            assertEquals(1, fixture.logins.get());
+        }
+    }
+
+    @Test
     void sendsJsonAndUsesSeparateMusicApiRoot() throws Exception {
         try (var fixture = new TwinklyHttpFixture(request -> new TwinklyHttpFixture.Reply(200, SUCCESS))) {
             var client = new TwinklyApiClient(fixture.base("xmusic"), 500);

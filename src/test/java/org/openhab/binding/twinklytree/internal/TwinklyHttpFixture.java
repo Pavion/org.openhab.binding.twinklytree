@@ -82,8 +82,12 @@ final class TwinklyHttpFixture implements AutoCloseable {
                 }
                 byte[] bytes = reply.body().getBytes(StandardCharsets.UTF_8);
                 exchange.getResponseHeaders().set("Content-Type", "application/json");
-                exchange.sendResponseHeaders(reply.status(), bytes.length);
-                exchange.getResponseBody().write(bytes);
+                if (reply.status() == 204) {
+                    exchange.sendResponseHeaders(204, -1);
+                } else {
+                    exchange.sendResponseHeaders(reply.status(), bytes.length);
+                    exchange.getResponseBody().write(bytes);
+                }
             }
         });
         server.start();

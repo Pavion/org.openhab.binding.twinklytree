@@ -142,6 +142,15 @@ public class TwinklyApiClient {
             if (status < 200 || status >= 300) {
                 throw new TwinklyApiException(path, status, 0);
             }
+            // Some joined xled controllers have no local movie. Preserve the numeric readback
+            // convention (-1 = no current movie); never interpret an empty command response as success.
+            if (status == HttpURLConnection.HTTP_NO_CONTENT && "GET".equals(method)
+                    && "movies/current".equals(path) && "/xled/v1/movies/current".equals(connection.getURL().getPath())) {
+                JsonObject noMovie = new JsonObject();
+                noMovie.addProperty("code", 1000);
+                noMovie.addProperty("id", -1);
+                return noMovie;
+            }
             byte[] bytes;
             try (InputStream stream = connection.getInputStream()) {
                 bytes = stream.readNBytes(MAX_RESPONSE_BYTES + 1);
