@@ -45,6 +45,7 @@ public class TwinklyApiClient {
     private final Clock clock;
     private @Nullable String token;
     private long tokenExpiresAt;
+    private volatile boolean closed;
 
     public TwinklyApiClient(URL baseURL, int timeoutMillis) {
         this(baseURL, timeoutMillis, Clock.systemUTC());
@@ -59,32 +60,32 @@ public class TwinklyApiClient {
         this.clock = clock;
     }
 
-    public synchronized JsonObject get(String path) throws IOException {
+    public JsonObject get(String path) throws IOException {
         return request("GET", path, null);
     }
 
-    public synchronized JsonObject post(String path, JsonObject payload) throws IOException {
+    public JsonObject post(String path, JsonObject payload) throws IOException {
         return request("POST", path, payload);
     }
 
     private JsonObject request(String method, String path, @Nullable JsonObject payload) throws IOException {
-        if (token == null || clock.millis() >= tokenExpiresAt) {
-            authenticate();
-        }
+        String used = verifiedToken(null);
         try {
-            return exchange(method, path, payload, token);
+            return exchange(method, path, payload, used);
         } catch (TwinklyApiException e) {
             if (!e.isUnauthorized()) {
                 throw e;
             }
-            token = null;
-            authenticate();
-            // Do not retry this second attempt, nor any timeout or non-authentication failure.
-            return exchange(method, path, payload, token);
+            return exchange(method, path, payload, verifiedToken(used));
         }
     }
 
-    private void authenticate() throws IOException {
+    // Only login/verify must be serialized. A slow poll must not monopolize an authenticated connection.
+    private synchronized String verifiedToken(@Nullable String rejected) throws IOException {
+        String known = token;
+        if (known != null && !known.equals(rejected) && clock.millis() < tokenExpiresAt) {
+            return known;
+        }
         token = null;
         byte[] challenge = new byte[32];
         RANDOM.nextBytes(challenge);
@@ -102,10 +103,18 @@ public class TwinklyApiClient {
         exchange("POST", "verify", verify, unverifiedToken);
         tokenExpiresAt = clock.millis() + (long) expiresIn * 1000;
         token = unverifiedToken;
+        return unverifiedToken;
+    }
+
+    void close() {
+        closed = true;
     }
 
     private JsonObject exchange(String method, String path, @Nullable JsonObject payload, @Nullable String authToken)
             throws IOException {
+        if (closed) {
+            throw new IOException("Twinkly client closed");
+        }
         if (path.startsWith("/") || path.contains(":") || path.contains("..")) {
             throw new IllegalArgumentException("API paths must be relative to the configured API root");
         }

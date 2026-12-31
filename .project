@@ -26,6 +26,11 @@
 			<type>2</type>
 			<location>//C:/coding/oh/openhab-bindings/org.openhab.binding.twinklytree/src/main/resources/</location>
 		</link>
+		<link>
+			<name>.._.._.._openhab-bindings_org.openhab.binding.twinklytree_src_test_resources</name>
+			<type>2</type>
+			<location>//C:/coding/oh/openhab-bindings/org.openhab.binding.twinklytree/src/test/resources/</location>
+		</link>
 	</linkedResources>
 	<filteredResources>
 		<filter>

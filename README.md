@@ -9,9 +9,19 @@ This binding controls Twinkly lights through their local xled API and provides e
 | `twinkly` | A Twinkly light controller | `/xled/v1/` |
 | `music` | A Twinkly Music dongle | `/xmusic/v1/` |
 
-The original light controls were tested upstream with a 250 LED Twinkly Gen II controller. The Music implementation is based on public protocol implementations and is covered by local HTTP fixture tests. Those tests do not establish compatibility with every device or firmware, including HD Strings. Music writes require an explicit `enableMusicControl=true` setting on each participating Thing.
+The original light controls were tested upstream with a 250 LED Twinkly Gen II controller. [Hardware reports](https://github.com/Pavion/org.openhab.binding.twinklytree/pull/3#issuecomment-8233466099) on firmware 2.11.0 cover automatic recovery and token renewal on Strings (TWS250STP), and [Music participation and activity readback](https://github.com/Pavion/org.openhab.binding.twinklytree/pull/3#issuecomment-8238637306) on a Spritzer (TWB200STP).
+
+A [hardware test on openHAB 5.3.0](https://github.com/Pavion/org.openhab.binding.twinklytree/pull/6#issuecomment-8243948471) confirmed Mood staging while off, a Mood change during playback and Shuffle on a Twinkly Music dongle (TMD01USB, firmware 2.1.2). Compatibility can vary by device and firmware, including HD Strings. Music writes require an explicit `enableMusicControl=true` setting on each participating Thing.
 
 The binding does not discover devices, map LEDs, create app effects, configure Twinkly groups, or upload movies. Complete those steps in the Twinkly app and give each controller a stable address on the local network.
+
+## Local network security
+
+Both light controllers and Music dongles use **unencrypted HTTP** in this binding. Login data and the reusable `X-Auth-Token` travel in cleartext, even with Music writes disabled. Anyone able to read that traffic could control the device while the token is valid.
+
+Use a trusted network or a dedicated IoT segment. Restrict local API access to openHAB and trusted controllers, keep guest clients separate and avoid forwarding device ports to the internet. Allow the local communication needed by the Twinkly app and participating lights.
+
+[Twinkly's network guide](https://help.twinkly.com/hc/en-gb/articles/18277823033373-what-are-the-best-settings-for-my-router) lists TCP port 80 for general communication. The [xled API reference](https://xled-docs.readthedocs.io/en/latest/rest_api.html) describes HTTP on that port. Neither documents a local HTTPS endpoint for these APIs. Changing the port alone does not enable TLS.
 
 ## Thing Configuration
 
@@ -24,12 +34,14 @@ The binding does not discover devices, map LEDs, create app effects, configure T
 
 Requests have bounded connection/read timeouts and a maximum response size. The binding validates HTTP status, the API success code, and required response fields. Only HTTP 401 triggers one reauthentication and retry; a timeout, server error, or API argument rejection does not replay a command. Tokens and response bodies are not logged.
 
+Commands run asynchronously in arrival order for each Thing. The binding accepts up to 64 waiting commands per Thing and logs a warning if it drops a new command at that limit. When a command overlaps a poll, the binding ignores late results from that poll. Removing or reconfiguring a Thing discards its queued commands.
+
 ## Light Channels
 
 | Channel | Item type | Access | Description |
 |---------|-----------|--------|-------------|
 | `switch` | Switch | Read/write | Turn the lights on in movie mode or turn them off. |
-| `dimmer` | Dimmer | Read/write | Set brightness without selecting a mode. Send a percentage, not an ON command. |
+| `dimmer` | Dimmer | Read/write | Send a percentage to set brightness. Some controllers resume playback when sent a nonzero value while off. |
 | `mode` | String | Read/write | `off`, `color`, `demo`, `effect`, `movie`, `playlist`, `rt`, or firmware-dependent `musicreactive`. |
 | `currenteffect` | Number | Read/write | Select the effect index used in effect mode. |
 | `currentmovie` | Number | Read/write | Select a stored movie ID. ID zero is valid. |
@@ -37,9 +49,11 @@ Requests have bounded connection/read timeouts and a maximum response size. The 
 | `musicenabled` | Switch | Read/write | Enable or disable this controller's participation in Twinkly Music. Requires Music opt-in. |
 | `musicactive` | Switch | Read only | Whether the controller currently reports active Music reception. |
 
+On a Spritzer (TWB200STP, firmware 2.11.0), selecting movie 0 while off left the lights off. Sending 20% brightness then resumed movie playback. If the lights must stay off, defer brightness changes until you want them on.
+
 `musicenabled=ON` does not mean that the lights are illuminated or receiving audio. Keep `musicactive` and `mode` as separate observations. Unsupported Music endpoints yield `UNDEF` for the optional Music channels without taking a working light Thing offline.
 
-The `musicreactive` LED mode has been observed on specific Gen II firmware. It is not a universal replacement for enabling Music participation; commands to this mode also require Music opt-in. There is no invented `music` LED mode.
+On the TWB200STP (firmware 2.11.0), selecting `musicreactive` during a broadcast produced `musicenabled=ON` and `musicactive=ON`. In a separate test, both flags read `OFF` after selecting `movie`. Check both channels after a mode change. It is not a universal replacement for enabling Music participation; commands to this mode also require Music opt-in. There is no invented `music` LED mode.
 
 When returning to a stored movie, disable the light's Music participation before selecting its movie and setting `mode` to `movie`. Movie IDs are local to each controller and must be verified after app uploads or remapping.
 

@@ -17,11 +17,8 @@ import static org.openhab.binding.twinklytree.internal.TwinklyTreeBindingConstan
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.util.Set;
-import java.util.concurrent.ScheduledFuture;
-import java.util.concurrent.TimeUnit;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
-import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.library.types.DecimalType;
 import org.openhab.core.library.types.HSBType;
 import org.openhab.core.library.types.OnOffType;
@@ -30,9 +27,6 @@ import org.openhab.core.library.types.StringType;
 import org.openhab.core.thing.Channel;
 import org.openhab.core.thing.ChannelUID;
 import org.openhab.core.thing.Thing;
-import org.openhab.core.thing.ThingStatus;
-import org.openhab.core.thing.ThingStatusDetail;
-import org.openhab.core.thing.binding.BaseThingHandler;
 import org.openhab.core.types.Command;
 import org.openhab.core.types.RefreshType;
 import org.openhab.core.types.UnDefType;
@@ -49,52 +43,33 @@ import com.google.gson.JsonObject;
  * @author omatzyo - Twinkly Music API integration
  */
 @NonNullByDefault
-public class TwinklyTreeHandler extends BaseThingHandler {
+public class TwinklyTreeHandler extends AbstractTwinklyHandler<TwinklyApiClient> {
     private static final Set<String> MODES = Set.of(MODE_OFF, MODE_COLOR, MODE_DEMO, MODE_EFFECT, MODE_MOVIE,
             MODE_PLAYLIST, MODE_RT, MODE_MUSIC_REACTIVE);
 
     private final Logger logger = LoggerFactory.getLogger(TwinklyTreeHandler.class);
-    private @Nullable TwinklyApiClient client;
-    private @Nullable ScheduledFuture<?> pollingJob;
-    private boolean enableMusicControl;
 
     public TwinklyTreeHandler(Thing thing) {
-        super(thing);
+        super(thing, "xled");
     }
 
     @Override
-    public void initialize() {
-        TwinklyTreeConfiguration config = getConfigAs(TwinklyTreeConfiguration.class);
-        enableMusicControl = config.enableMusicControl;
-        try {
-            client = new TwinklyApiClient(config.getBaseURL("xled"), config.getTimeoutMillis());
-        } catch (IOException | IllegalArgumentException e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, e.getMessage());
-            return;
-        }
-        updateStatus(ThingStatus.UNKNOWN);
-        if (config.refresh > 0) {
-            pollingJob = scheduler.scheduleWithFixedDelay(this::refreshState, 0, config.refresh, TimeUnit.SECONDS);
-        } else {
-            scheduler.execute(this::refreshState);
-        }
+    protected TwinklyApiClient createApi(TwinklyApiClient client) {
+        return client;
     }
 
     @Override
-    public synchronized void handleCommand(ChannelUID channelUID, Command command) {
-        TwinklyApiClient api = client;
-        if (api == null) {
-            return;
-        }
+    protected void executeCommand(Operation operation, ChannelUID channelUID, Command command) {
+        TwinklyApiClient api = operation.api;
         String channel = channelUID.getId();
         try {
             if (command instanceof RefreshType
                     || (CHANNEL_MODE.equals(channel) && "REFRESH".equalsIgnoreCase(command.toFullString()))) {
-                refreshChannel(api, channel);
+                refreshChannel(operation, channel);
                 return;
             }
             JsonObject payload = new JsonObject();
-            if (!enableMusicControl && (CHANNEL_MUSIC_ENABLED.equals(channel)
+            if (!operation.musicControl && (CHANNEL_MUSIC_ENABLED.equals(channel)
                     || (CHANNEL_MODE.equals(channel) && MODE_MUSIC_REACTIVE.equals(command.toFullString())))) {
                 throw new IllegalArgumentException("Set enableMusicControl=true to enable experimental Music commands");
             }
@@ -159,18 +134,18 @@ public class TwinklyTreeHandler extends BaseThingHandler {
                 default:
                     throw new IllegalArgumentException("This channel is read-only or unknown");
             }
-            refreshChannel(api, channel);
+            refreshChannel(operation, channel);
         } catch (TwinklyApiException e) {
             if (isMusicChannel(channel) && e.isUnsupported()) {
-                clearMusicStates();
+                clearMusicStates(operation);
                 logger.debug("Music is not supported by this controller: {}", e.getMessage());
             } else if (e.isApplicationError()) {
                 logger.warn("Twinkly rejected command on {}: {}", channel, e.getMessage());
             } else {
-                communicationError(e);
+                communicationError(operation, e);
             }
         } catch (IOException e) {
-            communicationError(e);
+            communicationError(operation, e);
         } catch (IllegalArgumentException e) {
             logger.warn("Ignoring invalid Twinkly command on {}: {}", channel, e.getMessage());
         }
@@ -187,117 +162,107 @@ public class TwinklyTreeHandler extends BaseThingHandler {
         }
     }
 
-    private synchronized void refreshState() {
-        TwinklyApiClient api = client;
-        if (api == null) {
-            return;
-        }
+    @Override
+    protected void refreshState(Operation operation) {
         try {
-            refreshMode(api);
+            refreshMode(operation);
             for (Channel channel : getThing().getChannels()) {
+                if (!operation.isCurrent()) {
+                    return;
+                }
                 String id = channel.getUID().getId();
                 if (isLinked(channel.getUID()) && !CHANNEL_MODE.equals(id) && !CHANNEL_SWITCH.equals(id)
                         && !isMusicChannel(id)) {
-                    refreshChannel(api, id);
+                    refreshChannel(operation, id);
                 }
             }
-            updateStatus(ThingStatus.ONLINE);
+            operation.online();
         } catch (IOException e) {
-            communicationError(e);
+            communicationError(operation, e);
             return;
         }
-        if (isLinked(CHANNEL_MUSIC_ENABLED) || isLinked(CHANNEL_MUSIC_ACTIVE)) {
+        if (operation.isCurrent() && (isLinked(CHANNEL_MUSIC_ENABLED) || isLinked(CHANNEL_MUSIC_ACTIVE))) {
             try {
-                refreshMusic(api);
+                refreshMusic(operation);
             } catch (IOException e) {
                 // A missing optional Music API must not take an otherwise working light Thing offline.
-                clearMusicStates();
+                clearMusicStates(operation);
                 logger.debug("Unable to read optional Music channels: {}", e.getMessage());
             }
         }
     }
 
-    private void refreshChannel(TwinklyApiClient api, String channel) throws IOException {
+    private void refreshChannel(Operation operation, String channel) throws IOException {
         switch (channel) {
             case CHANNEL_SWITCH:
             case CHANNEL_MODE:
-                refreshMode(api);
+                refreshMode(operation);
                 break;
             case CHANNEL_DIMMER:
-                String mode = refreshMode(api);
-                int brightness = TwinklyApiClient.requiredInt(api.get("led/out/brightness"), "value");
+                String mode = refreshMode(operation);
+                int brightness = TwinklyApiClient.requiredInt(operation.api.get("led/out/brightness"), "value");
                 if (brightness < 0 || brightness > 100) {
                     throw new IOException("Twinkly returned brightness outside 0..100");
                 }
-                updateState(CHANNEL_DIMMER, MODE_OFF.equals(mode) ? PercentType.ZERO : new PercentType(brightness));
+                operation.state(CHANNEL_DIMMER, MODE_OFF.equals(mode) ? PercentType.ZERO : new PercentType(brightness));
                 break;
             case CHANNEL_CURRENT_EFFECT:
-                JsonObject effect = api.get("led/effects/current");
-                updateState(CHANNEL_CURRENT_EFFECT, new DecimalType(
+                JsonObject effect = operation.api.get("led/effects/current");
+                operation.state(CHANNEL_CURRENT_EFFECT, new DecimalType(
                         TwinklyApiClient.requiredInt(effect, effect.has("preset_id") ? "preset_id" : "effect_id")));
                 break;
             case CHANNEL_CURRENT_MOVIE:
-                updateState(CHANNEL_CURRENT_MOVIE,
-                        new DecimalType(TwinklyApiClient.requiredInt(api.get("movies/current"), "id")));
+                operation.state(CHANNEL_CURRENT_MOVIE,
+                        new DecimalType(TwinklyApiClient.requiredInt(operation.api.get("movies/current"), "id")));
                 break;
             case CHANNEL_COLOR:
-                JsonObject color = api.get("led/color");
+                JsonObject color = operation.api.get("led/color");
                 int hue = TwinklyApiClient.requiredInt(color, "hue");
                 int saturation = TwinklyApiClient.requiredInt(color, "saturation");
                 int value = TwinklyApiClient.requiredInt(color, "value");
                 if (hue < 0 || hue > 360 || saturation < 0 || saturation > 255 || value < 0 || value > 255) {
                     throw new IOException("Twinkly returned an invalid HSB color");
                 }
-                updateState(CHANNEL_COLOR, new HSBType(new DecimalType(hue),
+                operation.state(CHANNEL_COLOR, new HSBType(new DecimalType(hue),
                         new PercentType(Math.round(saturation / 2.55f)), new PercentType(Math.round(value / 2.55f))));
                 break;
             case CHANNEL_MUSIC_ENABLED:
             case CHANNEL_MUSIC_ACTIVE:
-                refreshMusic(api);
-                refreshMode(api);
+                refreshMusic(operation);
+                refreshMode(operation);
                 break;
             default:
                 return;
         }
-        updateStatus(ThingStatus.ONLINE);
+        operation.online();
     }
 
-    private String refreshMode(TwinklyApiClient api) throws IOException {
-        String mode = TwinklyApiClient.requiredString(api.get("led/mode"), "mode");
-        updateState(CHANNEL_MODE, new StringType(mode));
-        updateState(CHANNEL_SWITCH, MODE_OFF.equals(mode) ? OnOffType.OFF : OnOffType.ON);
+    private String refreshMode(Operation operation) throws IOException {
+        String mode = TwinklyApiClient.requiredString(operation.api.get("led/mode"), "mode");
+        operation.state(CHANNEL_MODE, new StringType(mode));
+        operation.state(CHANNEL_SWITCH, MODE_OFF.equals(mode) ? OnOffType.OFF : OnOffType.ON);
         return mode;
     }
 
-    private void refreshMusic(TwinklyApiClient api) throws IOException {
-        JsonObject music = api.get("music/enabled");
+    private void refreshMusic(Operation operation) throws IOException {
+        JsonObject music = operation.api.get("music/enabled");
         boolean enabled = TwinklyApiClient.requiredFlag(music, "enabled");
         boolean active = TwinklyApiClient.requiredFlag(music, "active");
-        updateState(CHANNEL_MUSIC_ENABLED, enabled ? OnOffType.ON : OnOffType.OFF);
-        updateState(CHANNEL_MUSIC_ACTIVE, active ? OnOffType.ON : OnOffType.OFF);
+        operation.state(CHANNEL_MUSIC_ENABLED, enabled ? OnOffType.ON : OnOffType.OFF);
+        operation.state(CHANNEL_MUSIC_ACTIVE, active ? OnOffType.ON : OnOffType.OFF);
     }
 
     private boolean isMusicChannel(String channel) {
         return CHANNEL_MUSIC_ENABLED.equals(channel) || CHANNEL_MUSIC_ACTIVE.equals(channel);
     }
 
-    private void clearMusicStates() {
-        updateState(CHANNEL_MUSIC_ENABLED, UnDefType.UNDEF);
-        updateState(CHANNEL_MUSIC_ACTIVE, UnDefType.UNDEF);
+    private void clearMusicStates(Operation operation) {
+        operation.state(CHANNEL_MUSIC_ENABLED, UnDefType.UNDEF);
+        operation.state(CHANNEL_MUSIC_ACTIVE, UnDefType.UNDEF);
     }
 
-    private void communicationError(IOException e) {
-        updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
+    private void communicationError(Operation operation, IOException e) {
+        operation.offline(e);
         logger.debug("Twinkly communication failed: {}", e.getMessage());
-    }
-
-    @Override
-    public synchronized void dispose() {
-        ScheduledFuture<?> job = pollingJob;
-        if (job != null) {
-            job.cancel(true);
-        }
-        pollingJob = null;
-        client = null;
     }
 }

@@ -34,7 +34,7 @@ public class TwinklyMusicApi {
         this.client = client;
     }
 
-    public synchronized State readState() throws IOException {
+    public State readState() throws IOException {
         JsonObject result = client.get("music/mode");
         String mode = TwinklyApiClient.requiredString(result, "mode");
         Integer mood = null;
