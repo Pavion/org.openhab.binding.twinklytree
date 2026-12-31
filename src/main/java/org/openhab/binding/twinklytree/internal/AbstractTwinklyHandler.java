@@ -35,6 +35,7 @@ import org.slf4j.LoggerFactory;
 /**
  * Runs polls and ordered commands on the openHAB scheduler. Only lifecycle changes, queue operations and
  * publication hold the handler monitor. A command supersedes an in-flight poll, never another command.
+ * Identity checks ensure that work from an obsolete device or operation cannot publish state.
  *
  * @author omatzyo - Initial contribution
  */
@@ -86,6 +87,7 @@ abstract class AbstractTwinklyHandler<T> extends BaseThingHandler {
                 : scheduler.schedule(poll, 0, TimeUnit.SECONDS);
     }
 
+    @SuppressWarnings("PMD.CompareObjectsWithEquals")
     private void poll(T device, boolean once) {
         Operation poll;
         synchronized (this) {
@@ -124,7 +126,8 @@ abstract class AbstractTwinklyHandler<T> extends BaseThingHandler {
 
     @Override
     public synchronized void handleCommand(ChannelUID channelUID, Command command) {
-        @Nullable T device = api;
+        @Nullable
+        T device = api;
         if (device == null) {
             return;
         }
@@ -139,6 +142,7 @@ abstract class AbstractTwinklyHandler<T> extends BaseThingHandler {
         }
     }
 
+    @SuppressWarnings("PMD.CompareObjectsWithEquals")
     private void runCommands(T device) {
         while (true) {
             Operation operation;
@@ -194,6 +198,7 @@ abstract class AbstractTwinklyHandler<T> extends BaseThingHandler {
     }
 
     /** Check and publish under the same lock so late results cannot cross a dispose or reinitialization. */
+    @SuppressWarnings("PMD.CompareObjectsWithEquals")
     protected final class Operation {
         final T api;
         final boolean musicControl;

@@ -525,8 +525,8 @@ class TwinklyTreeHandlerTest {
     @Test
     void periodicPollRecoversAfterAnOutageAndStopsOnDispose() throws Exception {
         AtomicBoolean unavailable = new AtomicBoolean(true);
-        try (var fixture = new TwinklyHttpFixture(request -> unavailable.get()
-                ? new TwinklyHttpFixture.Reply(503, "") : mode("movie"))) {
+        try (var fixture = new TwinklyHttpFixture(
+                request -> unavailable.get() ? new TwinklyHttpFixture.Reply(503, "") : mode("movie"))) {
             Thing thing = device(false, fixture.host(), 1);
             var handler = new LightHandler(thing);
             var capture = new Capture(Set.of());
