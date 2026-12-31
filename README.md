@@ -34,6 +34,8 @@ Use a trusted network or a dedicated IoT segment. Restrict local API access to o
 
 Requests have bounded connection/read timeouts and a maximum response size. The binding validates HTTP status, the API success code, and required response fields. Only HTTP 401 triggers one reauthentication and retry; a timeout, server error, or API argument rejection does not replay a command. Tokens and response bodies are not logged.
 
+Commands run asynchronously in arrival order for each Thing. The binding accepts up to 64 waiting commands per Thing and logs a warning if it drops a new command at that limit. When a command overlaps a poll, the binding ignores late results from that poll. Removing or reconfiguring a Thing discards its queued commands.
+
 ## Light Channels
 
 | Channel | Item type | Access | Description |
