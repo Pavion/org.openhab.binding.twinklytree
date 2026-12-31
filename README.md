@@ -11,7 +11,7 @@ This binding controls Twinkly lights through their local xled API and provides e
 
 The original light controls were tested upstream with a 250 LED Twinkly Gen II controller. [Hardware reports](https://github.com/Pavion/org.openhab.binding.twinklytree/pull/3#issuecomment-8233466099) on firmware 2.11.0 cover automatic recovery and token renewal on Strings (TWS250STP), and [Music participation and activity readback](https://github.com/Pavion/org.openhab.binding.twinklytree/pull/3#issuecomment-8238637306) on a Spritzer (TWB200STP).
 
-Native Music Mood and Shuffle commands have local HTTP fixture coverage. Compatibility can vary by device and firmware, including HD Strings. Music writes require an explicit `enableMusicControl=true` setting on each participating Thing.
+A [hardware test on openHAB 5.3.0](https://github.com/Pavion/org.openhab.binding.twinklytree/pull/6#issuecomment-8243948471) confirmed Mood staging while off, a Mood change during playback and Shuffle on a Twinkly Music dongle (TMD01USB, firmware 2.1.2). Compatibility can vary by device and firmware, including HD Strings. Music writes require an explicit `enableMusicControl=true` setting on each participating Thing.
 
 The binding does not discover devices, map LEDs, create app effects, configure Twinkly groups, or upload movies. Complete those steps in the Twinkly app and give each controller a stable address on the local network.
 
@@ -53,7 +53,7 @@ On a Spritzer (TWB200STP, firmware 2.11.0), selecting movie 0 while off left the
 
 `musicenabled=ON` does not mean that the lights are illuminated or receiving audio. Keep `musicactive` and `mode` as separate observations. Unsupported Music endpoints yield `UNDEF` for the optional Music channels without taking a working light Thing offline.
 
-The `musicreactive` LED mode has been observed on specific Gen II firmware. It is not a universal replacement for enabling Music participation; commands to this mode also require Music opt-in. There is no invented `music` LED mode.
+On the TWB200STP (firmware 2.11.0), selecting `musicreactive` during a broadcast produced `musicenabled=ON` and `musicactive=ON`. In a separate test, both flags read `OFF` after selecting `movie`. Check both channels after a mode change. It is not a universal replacement for enabling Music participation; commands to this mode also require Music opt-in. There is no invented `music` LED mode.
 
 When returning to a stored movie, disable the light's Music participation before selecting its movie and setting `mode` to `movie`. Movie IDs are local to each controller and must be verified after app uploads or remapping.
 
