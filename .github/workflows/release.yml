@@ -46,6 +46,27 @@ jobs:
           path: openhab-addons
           fetch-depth: 1
 
+      - name: Binding-Kennung ermitteln
+        id: binding_meta
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          import xml.etree.ElementTree as ET
+
+          namespace = "{http://maven.apache.org/POM/4.0.0}"
+          pom = ET.parse("binding/pom.xml")
+          binding_id = pom.findtext(f"{namespace}artifactId")
+          prefix = "org.openhab.binding."
+          if not binding_id or not re.fullmatch(r"org\.openhab\.binding\.[A-Za-z0-9][A-Za-z0-9._-]*", binding_id):
+              raise ValueError("Invalid or missing binding artifact ID")
+          binding_name = binding_id.removeprefix(prefix)
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              print(f"binding_id={binding_id}", file=output)
+              print(f"binding_name={binding_name}", file=output)
+          PY
+
       - name: Commit-SHA des Bindings merken
         id: binding_info
         run: |
@@ -62,11 +83,14 @@ jobs:
 
       - name: Binding einfügen und JAR bauen (ohne unnötige Checks)
         id: build_info
+        env:
+          BINDING_ID: ${{ steps.binding_meta.outputs.binding_id }}
         run: |
-          rm -rf openhab-addons/bundles/org.openhab.binding.twinklytree
-          mkdir -p openhab-addons/bundles/org.openhab.binding.twinklytree
-          cp -a binding/. openhab-addons/bundles/org.openhab.binding.twinklytree/
-          rm -rf openhab-addons/bundles/org.openhab.binding.twinklytree/.git
+          BINDING_DIR="openhab-addons/bundles/${BINDING_ID}"
+          rm -rf "$BINDING_DIR"
+          mkdir -p "$BINDING_DIR"
+          cp -a binding/. "$BINDING_DIR/"
+          rm -rf "$BINDING_DIR/.git"
 
           python3 - <<'PY'
           from pathlib import Path
@@ -80,35 +104,32 @@ jobs:
           if not version:
               raise ValueError("openHAB bundles parent version not found")
 
-          binding_pom = bundles_pom.parent / "org.openhab.binding.twinklytree/pom.xml"
+          binding_id = os.environ["BINDING_ID"]
+          binding_pom = bundles_pom.parent / binding_id / "pom.xml"
           binding = ET.parse(binding_pom)
           parent_version = binding.find(f"{namespace}parent/{namespace}version")
           if parent_version is None:
               raise ValueError("Binding parent version not found")
-          binding_id = binding.findtext(f"{namespace}artifactId")
-          if not binding_id:
-              raise ValueError("Binding artifact ID not found")
           parent_version.text = version
           ET.register_namespace("", namespace[1:-1])
           ET.register_namespace("xsi", "http://www.w3.org/2001/XMLSchema-instance")
           binding.write(binding_pom, encoding="utf-8", xml_declaration=True)
 
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              print(f"binding_id={binding_id}", file=output)
               print(f"parent_version={version}", file=output)
 
           modules = bundles.find(f"{namespace}modules")
           if modules is None:
               raise ValueError("openHAB bundles modules not found")
-          if not any(module.text == "org.openhab.binding.twinklytree" for module in modules):
+          if not any(module.text == binding_id for module in modules):
               contents = bundles_pom.read_text()
               bundles_pom.write_text(contents.replace(
-                  "</modules>", "  <module>org.openhab.binding.twinklytree</module>\n  </modules>", 1))
+                  "</modules>", f"  <module>{binding_id}</module>\n  </modules>", 1))
           PY
 
           cd openhab-addons
           mvn -B \
-            -pl bundles/org.openhab.binding.twinklytree \
+            -pl "bundles/${BINDING_ID}" \
             -DskipChecks \
             -DskipTests \
             -Dspotless.check.skip=true \
@@ -121,11 +142,11 @@ jobs:
 
       - name: Gebaute JAR einsammeln
         env:
-          BINDING_ID: ${{ steps.build_info.outputs.binding_id }}
+          BINDING_ID: ${{ steps.binding_meta.outputs.binding_id }}
           PARENT_VERSION: ${{ steps.build_info.outputs.parent_version }}
         run: |
           mkdir -p dist
-          JAR="openhab-addons/bundles/org.openhab.binding.twinklytree/target/${BINDING_ID}-${PARENT_VERSION}.jar"
+          JAR="openhab-addons/bundles/${BINDING_ID}/target/${BINDING_ID}-${PARENT_VERSION}.jar"
           test -f "$JAR" || { echo "Expected JAR not found: $JAR"; exit 1; }
           cp "$JAR" dist/
           ls -la dist/
@@ -144,7 +165,7 @@ jobs:
       - name: JAR als Download-Artifact speichern
         uses: actions/upload-artifact@v4
         with:
-          name: twinklytree-${{ steps.meta.outputs.tag }}
+          name: ${{ steps.binding_meta.outputs.binding_name }}-${{ steps.meta.outputs.tag }}
           path: dist/*.jar
 
       - name: GitHub-Release erstellen und JAR anhängen
