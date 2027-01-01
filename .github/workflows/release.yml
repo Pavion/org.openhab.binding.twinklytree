@@ -61,6 +61,7 @@ jobs:
           cache-dependency-path: 'openhab-addons/pom.xml'
 
       - name: Binding einfügen und JAR bauen (ohne unnötige Checks)
+        id: build_info
         run: |
           rm -rf openhab-addons/bundles/org.openhab.binding.twinklytree
           mkdir -p openhab-addons/bundles/org.openhab.binding.twinklytree
@@ -69,6 +70,7 @@ jobs:
 
           python3 - <<'PY'
           from pathlib import Path
+          import os
           import xml.etree.ElementTree as ET
 
           namespace = "{http://maven.apache.org/POM/4.0.0}"
@@ -83,10 +85,17 @@ jobs:
           parent_version = binding.find(f"{namespace}parent/{namespace}version")
           if parent_version is None:
               raise ValueError("Binding parent version not found")
+          binding_id = binding.findtext(f"{namespace}artifactId")
+          if not binding_id:
+              raise ValueError("Binding artifact ID not found")
           parent_version.text = version
           ET.register_namespace("", namespace[1:-1])
           ET.register_namespace("xsi", "http://www.w3.org/2001/XMLSchema-instance")
           binding.write(binding_pom, encoding="utf-8", xml_declaration=True)
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              print(f"binding_id={binding_id}", file=output)
+              print(f"parent_version={version}", file=output)
 
           modules = bundles.find(f"{namespace}modules")
           if modules is None:
@@ -111,24 +120,24 @@ jobs:
             clean package
 
       - name: Gebaute JAR einsammeln
+        env:
+          BINDING_ID: ${{ steps.build_info.outputs.binding_id }}
+          PARENT_VERSION: ${{ steps.build_info.outputs.parent_version }}
         run: |
           mkdir -p dist
-          find openhab-addons/bundles/org.openhab.binding.twinklytree/target \
-            -maxdepth 1 -type f -name 'org.openhab.binding.twinklytree-*.jar' \
-            ! -name '*-sources.jar' \
-            ! -name '*-javadoc.jar' \
-            ! -name '*-tests.jar' \
-            -exec cp {} dist/ \;
+          JAR="openhab-addons/bundles/org.openhab.binding.twinklytree/target/${BINDING_ID}-${PARENT_VERSION}.jar"
+          test -f "$JAR" || { echo "Expected JAR not found: $JAR"; exit 1; }
+          cp "$JAR" dist/
           ls -la dist/
           test -n "$(ls -A dist)"
 
       - name: Tag-Namen erzeugen
         id: meta
         env:
-          OPENHAB_REF: ${{ inputs.openhab_ref }}
+          PARENT_VERSION: ${{ steps.build_info.outputs.parent_version }}
         run: |
-          SAFE_REF=$(printf '%s' "$OPENHAB_REF" | tr '/' '-')
-          TAG="v${SAFE_REF}-$(date +'%Y.%m.%d')"
+          RELEASE_VERSION="${PARENT_VERSION%-SNAPSHOT}"
+          TAG="${RELEASE_VERSION}.$(date -u +'%Y%m%d%H%M')"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "Erzeugter Tag: $TAG"
 
