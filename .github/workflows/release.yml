@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       binding_ref:
-        description: 'Branch oder Tag deines Bindings (z. B. main oder 5.2.0)'
+        description: 'Branch oder Tag deines Bindings (z. B. master oder 5.2.0)'
         required: true
-        default: 'main'
+        default: 'master'
         type: string
       openhab_ref:
         description: 'Branch oder Tag von openhab-addons (z. B. main oder 5.2.0)'
