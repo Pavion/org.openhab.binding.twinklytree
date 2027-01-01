@@ -171,6 +171,41 @@ class TwinklyTreeHandlerTest {
     }
 
     @Test
+    void noCurrentMovieDoesNotTakeLightOfflineAndRefreshCanRecoverMovieZero() throws Exception {
+        AtomicBoolean joined = new AtomicBoolean(true);
+        try (var fixture = new TwinklyHttpFixture(request -> {
+            if (request.path().endsWith("movies/current")) {
+                return joined.get() ? new TwinklyHttpFixture.Reply(204, "")
+                        : new TwinklyHttpFixture.Reply(200, "{\"code\":1000,\"id\":0}");
+            }
+            return mode("off");
+        })) {
+            Thing thing = thing(fixture.host());
+            var capture = new Capture(Set.of(CHANNEL_CURRENT_MOVIE));
+            var handler = new LightHandler(thing);
+            try {
+                handler.setCallback(capture.callback());
+                handler.initialize();
+                handler.probe.awaitPoll();
+                capture.awaitOnline();
+                assertEquals(new DecimalType(-1), capture.states.get(CHANNEL_CURRENT_MOVIE));
+                assertEquals(OnOffType.OFF, capture.states.get(CHANNEL_SWITCH));
+                joined.set(false);
+                handler.handleCommand(new ChannelUID(thing.getUID(), CHANNEL_CURRENT_MOVIE), RefreshType.REFRESH);
+                handler.probe.awaitCommand();
+                assertEquals(new DecimalType(0), capture.states.get(CHANNEL_CURRENT_MOVIE));
+                assertEquals(ThingStatus.ONLINE, capture.status.getStatus());
+                handler.handleCommand(new ChannelUID(thing.getUID(), CHANNEL_CURRENT_MOVIE), new DecimalType(-1));
+                handler.probe.awaitCommand();
+                assertTrue(fixture.calls("movies/current").stream().allMatch(r -> "GET".equals(r.method())));
+                assertTrue(fixture.calls("led/mode").stream().allMatch(r -> "GET".equals(r.method())));
+            } finally {
+                handler.dispose();
+            }
+        }
+    }
+
+    @Test
     void musicCommandsRequireExplicitOptInWhileNormalLightControlsRemainAvailable() throws Exception {
         try (var fixture = new TwinklyHttpFixture(
                 request -> new TwinklyHttpFixture.Reply(200, "{\"code\":1000,\"mode\":\"off\"}"))) {
