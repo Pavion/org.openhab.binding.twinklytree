@@ -1,0 +1,120 @@
+name: Build and Release Binding
+
+on:
+  workflow_dispatch:
+    inputs:
+      binding_ref:
+        description: 'Branch oder Tag deines Bindings (z. B. main oder 5.2.0)'
+        required: true
+        default: 'main'
+        type: string
+      openhab_ref:
+        description: 'Branch oder Tag von openhab-addons (z. B. main oder 5.2.0)'
+        required: true
+        default: 'main'
+        type: string
+      create_release:
+        description: 'Als GitHub-Release veröffentlichen? (Aus = nur JAR als Download)'
+        required: true
+        default: false
+        type: boolean
+      release_note:
+        description: 'Optionale eigene Beschreibung für das Release'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Binding auschecken
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.binding_ref }}
+          path: binding
+
+      - name: openhab-addons auschecken
+        uses: actions/checkout@v4
+        with:
+          repository: openhab/openhab-addons
+          ref: ${{ inputs.openhab_ref }}
+          path: openhab-addons
+          fetch-depth: 1
+
+      - name: Commit-SHA des Bindings merken
+        id: binding_info
+        run: |
+          cd binding
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Java 21 einrichten
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'maven'
+          cache-dependency-path: 'openhab-addons/pom.xml'
+
+      - name: Binding einfügen und JAR bauen (ohne unnötige Checks)
+        run: |
+          rm -rf openhab-addons/bundles/org.openhab.binding.twinklytree
+          mkdir -p openhab-addons/bundles/org.openhab.binding.twinklytree
+          cp -a binding/. openhab-addons/bundles/org.openhab.binding.twinklytree/
+          rm -rf openhab-addons/bundles/org.openhab.binding.twinklytree/.git
+
+          cd openhab-addons
+          mvn -B \
+            -pl bundles/org.openhab.binding.twinklytree \
+            -DskipChecks \
+            -DskipTests \
+            -Dspotless.check.skip=true \
+            -Dcheckstyle.skip=true \
+            -Dspotbugs.skip=true \
+            -Dpmd.skip=true \
+            -Dsat.skip=true \
+            -Dlicense.skip=true \
+            clean package
+
+      - name: Gebaute JAR einsammeln
+        run: |
+          mkdir -p dist
+          find openhab-addons/bundles/org.openhab.binding.twinklytree/target \
+            -maxdepth 1 -type f -name 'org.openhab.binding.twinklytree-*.jar' \
+            ! -name '*-sources.jar' \
+            ! -name '*-javadoc.jar' \
+            ! -name '*-tests.jar' \
+            -exec cp {} dist/ \;
+          ls -la dist/
+          test -n "$(ls -A dist)"
+
+      - name: Tag-Namen erzeugen
+        id: meta
+        env:
+          OPENHAB_REF: ${{ inputs.openhab_ref }}
+        run: |
+          SAFE_REF=$(printf '%s' "$OPENHAB_REF" | tr '/' '-')
+          TAG="v${SAFE_REF}-$(date +'%Y.%m.%d')"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Erzeugter Tag: $TAG"
+
+      - name: JAR als Download-Artifact speichern
+        uses: actions/upload-artifact@v4
+        with:
+          name: twinklytree-${{ steps.meta.outputs.tag }}
+          path: dist/*.jar
+
+      - name: GitHub-Release erstellen und JAR anhängen
+        if: ${{ inputs.create_release }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          target_commitish: ${{ steps.binding_info.outputs.sha }}
+          name: "Release ${{ steps.meta.outputs.tag }}"
+          body: ${{ inputs.release_note }}
+          generate_release_notes: true
+          files: dist/*.jar
